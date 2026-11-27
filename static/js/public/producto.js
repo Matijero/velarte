@@ -1,31 +1,63 @@
-/* Vel Arte: galería de la página de producto (cambio de foto por miniaturas) y selector de
+/* Vel Arte: carrusel de fotos de la página de producto y selector de presentaciones,
    envases y extras (como en las tiendas: al elegir cambian la foto, el precio y la descripción). */
 (function () {
   'use strict';
   var NS = window.VelArte || {};
-  var img = document.getElementById('galeria-img');
-  var botones = document.querySelectorAll('[data-foto-src]');
   var etiquetaRef = document.querySelector('[data-referencia-etiqueta]');
-  var original = img ? { src: img.getAttribute('src'), alt: img.alt, completa: img.classList.contains('foto--completa') } : null;
 
+  /* ---------- Carrusel: deslizar con el dedo (sin código) o con flechas y miniaturas ---------- */
+  var pista = document.querySelector('[data-pista]');
+  var fotos = pista ? Array.prototype.slice.call(pista.children) : [];
+  var miniaturas = Array.prototype.slice.call(document.querySelectorAll('[data-indice]'));
+  var cuenta = document.querySelector('[data-cuenta]');
+  var actual = 0;
+
+  function marcar(n) {
+    actual = n;
+    if (cuenta) cuenta.textContent = (n + 1) + ' / ' + fotos.length;
+    miniaturas.forEach(function (b, i) {
+      if (i === n) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+  }
+  function ir(n, deGolpe) {
+    if (!pista || !fotos.length) return;
+    n = (n + fotos.length) % fotos.length;
+    var calmado = deGolpe || (NS.reducirMovimiento && NS.reducirMovimiento());
+    if (pista.scrollTo) pista.scrollTo({ left: fotos[n].offsetLeft - pista.offsetLeft, behavior: calmado ? 'auto' : 'smooth' });
+    marcar(n);
+  }
+  function irAGrupo(grupo) {
+    for (var i = 0; i < fotos.length; i++) {
+      if (fotos[i].getAttribute('data-grupo') === grupo) { ir(i); return true; }
+    }
+    return false;
+  }
+  miniaturas.forEach(function (b) {
+    b.addEventListener('click', function () { ir(Number(b.getAttribute('data-indice'))); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mover]'), function (b) {
+    b.addEventListener('click', function () { ir(actual + Number(b.getAttribute('data-mover'))); });
+  });
+  if (pista && pista.addEventListener) {
+    var espera = null;
+    pista.addEventListener('scroll', function () {
+      clearTimeout(espera);
+      espera = setTimeout(function () {
+        var ancho = pista.clientWidth || 1;
+        var n = Math.max(0, Math.min(fotos.length - 1, Math.round(pista.scrollLeft / ancho)));
+        if (n !== actual) marcar(n);
+      }, 80);
+    });
+  }
+  var img = document.getElementById('galeria-img');
+  var original = img ? { src: img.getAttribute('src'), alt: img.alt, completa: img.classList.contains('foto--completa') } : null;
+  /* Envases sin foto propia en el carrusel: su foto reemplaza la primera, como antes. */
   function mostrarFoto(src, alt, completa, referencia) {
     if (!img) return;
     img.src = src;
     if (alt) img.alt = alt;
     img.classList.toggle('foto--completa', !!completa);
     if (etiquetaRef) etiquetaRef.hidden = !referencia;
-  }
-
-  if (img && botones.length) {
-    Array.prototype.forEach.call(botones, function (b) {
-      b.addEventListener('click', function () {
-        mostrarFoto(b.getAttribute('data-foto-src'), b.getAttribute('data-foto-alt') || img.alt,
-          b.getAttribute('data-foto-completa') === '1', false);
-        Array.prototype.forEach.call(botones, function (o) {
-          if (o === b) o.setAttribute('aria-current', 'true'); else o.removeAttribute('aria-current');
-        });
-      });
-    });
   }
 
   /* ---------- Envases y extras ---------- */
@@ -50,24 +82,30 @@
 
   function actualizar() {
     var sel = elegidas();
-    var suma = 0, textos = [], pideTexto = null, foto = null;
+    var suma = 0, textos = [], pideTexto = null, foto = null, otra = null, precioBase = base;
     sel.forEach(function (i) {
-      suma += Number(i.getAttribute('data-precio')) || 0;
+      if (i.getAttribute('data-tipo-opcion') === 'miembro') {
+        otra = i;
+        precioBase = i.getAttribute('data-precio') === '' ? null : Number(i.getAttribute('data-precio'));
+      } else suma += Number(i.getAttribute('data-precio')) || 0;
       if (i.getAttribute('data-descripcion')) textos.push(i.getAttribute('data-descripcion'));
       if (i.getAttribute('data-pide-texto') === '1' && !pideTexto) pideTexto = i;
       if (i.type === 'radio' && i.getAttribute('data-foto')) foto = i;
     });
-    if (total) total.textContent = base == null ? 'A cotizar' + (suma ? ' + ' + pesos(suma) + ' del envase' : '') : pesos(base + suma);
+    if (total) total.textContent = precioBase == null ? 'A cotizar' + (suma ? ' + ' + pesos(suma) + ' del envase' : '') : pesos(precioBase + suma);
     if (descripcion) descripcion.textContent = textos.join(' · ');
     if (zonaTexto) {
       zonaTexto.hidden = !pideTexto;
       if (pideTexto && etiquetaTexto) etiquetaTexto.textContent = pideTexto.getAttribute('data-etiqueta-texto') || '¿Qué nombre o frase va?';
     }
     if (foto) {
+      ir(0, true);
       mostrarFoto(foto.getAttribute('data-foto'), document.title.split(' | ')[0] + ' — ' + foto.getAttribute('data-nombre'),
         foto.getAttribute('data-referencia') === '1', foto.getAttribute('data-referencia') === '1');
-    } else if (original) {
-      mostrarFoto(original.src, original.alt, original.completa, false);
+    } else {
+      if (original) mostrarFoto(original.src, original.alt, original.completa, false);
+      var marcada = caja.querySelector('input[name="presentacion"]:checked');
+      if (marcada) irAGrupo(otra ? otra.getAttribute('data-opcion') : '');
     }
     if (waProducto && NS.construirLinea && NS.mensajePedido) {
       var linea = NS.construirLinea(idProducto, sel.map(function (i) { return i.getAttribute('data-opcion'); }), campoTexto ? campoTexto.value : '');
@@ -91,6 +129,12 @@
     };
   };
 
+  /* La dirección de una presentación (o ?opcion=) la deja marcada al entrar. */
+  var pre = caja.getAttribute('data-preseleccion');
+  if (pre) {
+    var radio = caja.querySelector('input[data-opcion="' + pre + '"]');
+    if (radio && !radio.disabled) radio.checked = true;
+  }
   caja.addEventListener('change', actualizar);
   if (campoTexto) campoTexto.addEventListener('input', actualizar);
   actualizar();

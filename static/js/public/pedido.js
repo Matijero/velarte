@@ -115,12 +115,14 @@
   function construir(p, opciones, texto) {
     var env = p.envases || {};
     opciones = (opciones || []).filter(function (o, n, a) { return a.indexOf(o) === n; });
-    var nombres = [], suma = 0, envase = 0;
+    var nombres = [], suma = 0, envase = 0, base = p.precio;
     for (var n = 0; n < opciones.length; n++) {
       var o = env[opciones[n]];
       if (!o) return null; /* ese envase ya no se ofrece */
-      if (o.t === 'envase') envase += 1;
-      nombres.push(o.n); suma += o.p;
+      if (o.t === 'envase' || o.t === 'miembro') envase += 1;
+      nombres.push(o.n);
+      if (o.t === 'miembro') base = o.p; /* otra presentación: su precio reemplaza al de la vela */
+      else suma += o.p;
     }
     if (envase > 1 || (p.solo === false && envase === 0)) return null;
     texto = String(texto || '').trim().slice(0, 40);
@@ -128,7 +130,7 @@
     return Object.assign({}, p, {
       clave: clave, opciones: opciones, texto: texto,
       detalle: nombres.join(' + '),
-      precio: p.precio == null ? null : p.precio + suma
+      precio: base == null ? null : base + suma
     });
   }
   NS.construirLinea = function (id, opciones, texto) {
