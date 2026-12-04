@@ -112,31 +112,50 @@
 
   /* Envases y extras: una línea del pedido = producto + envase elegido + extras + texto
      personalizado. El precio se recalcula siempre con los precios públicos vigentes. */
-  function construir(p, opciones, texto) {
+  /* El color es texto libre (mismo precio, lo confirma la tienda). Sin saltos, comillas ni « - »,
+     para que cada línea del mensaje se siga pudiendo leer por partes. */
+  function limpiarColor(c) {
+    return String(c || '').replace(/[«»\r\n]/g, ' ').replace(/\s+-+\s+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30).trim();
+  }
+  function construir(p, opciones, texto, color) {
     var env = p.envases || {};
     opciones = (opciones || []).filter(function (o, n, a) { return a.indexOf(o) === n; });
-    var nombres = [], suma = 0, envase = 0, base = p.precio;
+    var nombres = [], sumas = [], suma = 0, envase = 0, base = p.precio;
     for (var n = 0; n < opciones.length; n++) {
       var o = env[opciones[n]];
       if (!o) return null; /* ese envase ya no se ofrece */
       if (o.t === 'envase' || o.t === 'miembro') envase += 1;
       nombres.push(o.n);
       if (o.t === 'miembro') base = o.p; /* otra presentación: su precio reemplaza al de la vela */
-      else suma += o.p;
+      else { suma += o.p; sumas.push(o.p); }
     }
     if (envase > 1 || (p.solo === false && envase === 0)) return null;
     texto = String(texto || '').trim().slice(0, 40);
-    var clave = p.id + (opciones.length ? '~' + opciones.slice().sort().join('+') : '') + (texto ? '~' + texto : '');
+    color = limpiarColor(color);
+    var clave = p.id + (opciones.length ? '~' + opciones.slice().sort().join('+') : '') + (texto ? '~' + texto : '') +
+      (color ? '~color:' + NS.norm(color) : '');
     return Object.assign({}, p, {
-      clave: clave, opciones: opciones, texto: texto,
+      clave: clave, opciones: opciones, texto: texto, color: color,
+      partes: base == null ? [] : [base].concat(sumas),
       detalle: nombres.join(' + '),
       precio: base == null ? null : base + suma
     });
   }
-  NS.construirLinea = function (id, opciones, texto) {
+  NS.construirLinea = function (id, opciones, texto, color) {
     var p = referenciaPedido[id];
-    return p ? construir(p, opciones, texto) : null;
+    return p ? construir(p, opciones, texto, color) : null;
   };
+  function opcionesDe(id) { return (referenciaPedido[id] && referenciaPedido[id].envases) || {}; }
+  /* «En caja con moño»: solo las velas que la tienen ligada. */
+  function cajaDe(id) {
+    var env = opcionesDe(id);
+    return Object.keys(env).filter(function (k) { return env[k].caja; })[0] || null;
+  }
+  /* El envase o la presentación que lleva la línea ('' = vela sola). */
+  function envaseDe(i) {
+    var env = opcionesDe(i.id);
+    return (i.opciones || []).filter(function (o) { return env[o] && env[o].t !== 'extra'; })[0] || '';
+  }
   function claveDe(i) { return i.clave || i.id; }
 
   var avisoActualizacion = '';
@@ -148,7 +167,7 @@
       var cantidad = Number(i.cantidad);
       if (!Number.isFinite(cantidad) || cantidad < 1) { cambios = true; return; }
       cantidad = Math.min(MAX_CANT, Math.floor(cantidad));
-      var linea = construir(p, i.opciones, i.texto);
+      var linea = construir(p, i.opciones, i.texto, i.color);
       if (!linea) { cambios = true; return; }
       if (cantidad !== i.cantidad || i.precio !== linea.precio || i.nombre !== linea.nombre || i.tipo !== linea.tipo) cambios = true;
       if (porId[linea.clave]) { porId[linea.clave].cantidad = Math.min(MAX_CANT, porId[linea.clave].cantidad + cantidad); cambios = true; return; }
@@ -165,6 +184,7 @@
   function lineaPrecio(i) {
     if (i.precio == null) return 'a cotizar';
     var t = NS.pesos(i.precio * i.cantidad);
+    if (i.partes && i.partes.length > 1) t = i.cantidad + ' x (' + i.partes.map(NS.pesos).join(' + ') + ') = ' + t;
     return i.tipo === 'desde' ? 'desde ' + t : t;
   }
 
@@ -188,13 +208,13 @@
       pie.push('Total estimado: ' + (r.hayDesde ? 'desde ' : '') + NS.pesos(r.total) +
         (r.hayCotizar ? ' (sin contar los productos a cotizar)' : ''));
     }
-    pie.push('Precio final y envío: los confirmamos por este chat.');
+    pie.push('Es una cotización, sin envío: el precio final y el envío los confirmamos por este chat.');
     pie.push('Nombre:', 'Ciudad o barrio:', 'Para qué día lo necesitas:', 'Personalización (nombre, colores):');
     var lineas = [];
     for (var n = 0; n < lista.length; n++) {
       var i = lista[n];
       var linea = '- ' + i.cantidad + ' x ' + i.nombre + (i.codigo ? ' (' + i.codigo + ')' : '') +
-        (i.detalle ? ' - ' + i.detalle : '') + (i.texto ? ' - texto: «' + i.texto + '»' : '') + ' - ' + lineaPrecio(i);
+        (i.detalle ? ' - ' + i.detalle : '') + (i.color ? ' - color: ' + i.color : '') + (i.texto ? ' - texto: «' + i.texto + '»' : '') + ' - ' + lineaPrecio(i);
       lineas.push(linea);
     }
     return [cabecera].concat(lineas, pie).join('\n');
@@ -212,6 +232,8 @@
   var barraTitulo = document.querySelector('[data-pedido-titulo]');
   var barraDetalle = document.querySelector('[data-pedido-detalle]');
   var contadores = document.querySelectorAll('[data-pedido-contador]');
+  var cajasBtn = document.querySelector('[data-pedido-cajas]');
+  var cajasAviso = document.querySelector('[data-pedido-cajas-aviso]');
   var ultimoDisparador = null;
 
   function textoTotal(r) {
@@ -255,6 +277,8 @@
     vaciarBtn.hidden = !hay;
     totalEl.hidden = !hay || !textoTotal(r);
     totalEl.textContent = textoTotal(r);
+    cajasBtn.hidden = !items.some(function (i) { return cajaDe(i.id) && !envaseDe(i); });
+    if (!hay) cajasAviso.hidden = true;
 
     if (!sinLista) {
     lista.textContent = '';
@@ -270,6 +294,7 @@
       var quitar = NS.el('button', { type: 'button', class: 'btn-texto', 'data-accion': 'quitar', 'data-id': k, 'aria-label': 'Quitar ' + i.nombre + ' del pedido', text: 'Quitar' });
       var li = NS.el('li', { class: 'pedido-item' }, [
         NS.el('div', { class: 'pedido-item__info' }, [nombre, detalle, precio]),
+        NS.el('div', { class: 'pedido-item__extras' }, [selectorCaja(i, k), campoColor(i, k)]),
         NS.el('div', { class: 'paso-grupo' }, [menos, cant, mas]),
         quitar
       ]);
@@ -288,6 +313,25 @@
     }
   }
 
+  function selectorCaja(i, k) {
+    var caja = cajaDe(i.id);
+    if (!caja) return null;
+    var env = opcionesDe(i.id), actual = envaseDe(i), valores = [];
+    if (referenciaPedido[i.id].solo !== false) valores.push(['', 'Sin caja']);
+    valores.push([caja, env[caja].n + ' (+' + NS.pesos(env[caja].p) + ')']);
+    if (actual && actual !== caja) valores.push([actual, env[actual].n]); /* lo que ya había elegido en la ficha */
+    var select = NS.el('select', { 'data-accion': 'caja', 'data-id': k, 'aria-label': 'Caja para ' + i.nombre }, valores.map(function (v) {
+      var o = NS.el('option', { value: v[0], text: v[1] });
+      if (v[0] === actual) o.setAttribute('selected', '');
+      return o;
+    }));
+    return NS.el('label', { class: 'pedido-item__campo' }, [NS.el('span', { text: 'Caja' }), select]);
+  }
+  function campoColor(i, k) {
+    var campo = NS.el('input', { type: 'text', maxlength: '30', autocomplete: 'off', value: i.color || '', placeholder: 'Ej. rosado', 'data-accion': 'color', 'data-id': k, 'aria-label': 'Color de ' + i.nombre + ' (opcional)' });
+    return NS.el('label', { class: 'pedido-item__campo' }, [NS.el('span', { text: 'Color (opcional)' }), campo]);
+  }
+
   function buscar(clave) {
     for (var n = 0; n < items.length; n++) if (claveDe(items[n]) === clave) return n;
     return -1;
@@ -298,7 +342,7 @@
     agregar: function (p, cantidad, eleccion) {
       if (!p || !referenciaPedido[p.id] || !referenciaPedido[p.id].disponible) return false;
       eleccion = eleccion || {};
-      var linea = construir(referenciaPedido[p.id], eleccion.opciones, eleccion.texto);
+      var linea = construir(referenciaPedido[p.id], eleccion.opciones, eleccion.texto, eleccion.color);
       if (!linea) return false;
       cantidad = Math.min(MAX_CANT, Math.max(1, Math.floor(Number(cantidad) || 1)));
       var n = buscar(linea.clave);
@@ -325,8 +369,55 @@
         guardar(items); pintar();
       });
     },
-    vaciar: function () { items = []; guardar(items); pintar(); }
+    vaciar: function () { items = []; guardar(items); pintar(); },
+    /* Cambia el envase ('' = sin caja) o el color de una línea; si queda igual a otra, se suman.
+       Devuelve la clave nueva. No repinta: lo hace quien llama. */
+    editar: function (id, cambios) {
+      var n = buscar(id);
+      if (n < 0) return null;
+      var i = items[n], opciones = (i.opciones || []).slice(), texto = i.texto;
+      if (cambios.envase !== undefined) {
+        var anterior = envaseDe(i);
+        opciones = opciones.filter(function (o) { return o !== anterior; });
+        if (anterior && anterior !== cajaDe(i.id) && !opciones.length) texto = ''; /* el nombre era de ese envase */
+        if (cambios.envase) opciones.unshift(cambios.envase);
+      }
+      var linea = construir(referenciaPedido[i.id], opciones, texto, cambios.color !== undefined ? cambios.color : i.color);
+      if (!linea) return null;
+      linea.cantidad = i.cantidad;
+      var m = buscar(linea.clave);
+      if (m >= 0 && m !== n) {
+        items[m].cantidad = Math.min(MAX_CANT, items[m].cantidad + i.cantidad);
+        items.splice(n, 1);
+      } else items[n] = linea;
+      guardar(items);
+      return linea.clave;
+    },
+    /* Caja a todas las que la tienen y van solas; nombra las que no se pudieron. */
+    ponerCajas: function () {
+      var puestas = [], sinCaja = [], conOtra = [];
+      items.slice().forEach(function (i) {
+        var caja = cajaDe(i.id), actual = envaseDe(i);
+        if (!caja) sinCaja.push(i.nombre);
+        else if (!actual) { if (this.editar(claveDe(i), { envase: caja })) puestas.push(i.nombre); }
+        else if (actual !== caja) conOtra.push(i.nombre);
+      }, this);
+      pintar();
+      return { puestas: puestas, sinCaja: sinCaja, conOtra: conOtra };
+    }
   };
+
+  function sinRepetir(lista) { return lista.filter(function (v, n) { return lista.indexOf(v) === n; }).join(', '); }
+  function ponerCajasATodas() {
+    var r = NS.pedido.ponerCajas();
+    var partes = [r.puestas.length ? 'Pusimos la caja con moño.' : 'No había velas a las que ponerles caja.'];
+    if (r.sinCaja.length) partes.push('Sin caja disponible: ' + sinRepetir(r.sinCaja) + '.');
+    if (r.conOtra.length) partes.push('Se quedan con la presentación que elegiste: ' + sinRepetir(r.conOtra) + '.');
+    cajasAviso.textContent = partes.join(' ');
+    cajasAviso.hidden = false;
+    var cierre = dlg.querySelector('[data-cerrar-pedido]');
+    if (cierre && dlg.open) cierre.focus(); /* el botón desaparece al no quedar nada por encajar */
+  }
 
   /* ---------- Eventos ---------- */
   function abrir(disparador) {
@@ -362,6 +453,7 @@
     if (t.closest('[data-pedido-wa]') && encodeURIComponent(NS.mensajePedido(items)).length > MAX_CODIFICADO) {
       e.preventDefault(); abrir(waBarra); return;
     }
+    if (t.closest('[data-pedido-cajas]')) { ponerCajasATodas(); return; }
     if (t.closest('[data-pedido-vaciar]')) {
       var previo = items.slice();
       NS.pedido.vaciar();
@@ -381,8 +473,15 @@
       if (!p) return;
       var eleccion = NS.leerEleccion ? NS.leerEleccion(p.id) : null;
       if (eleccion && eleccion.error) { NS.toast(eleccion.error); if (eleccion.foco) eleccion.foco.focus(); return; }
-      if (NS.pedido.agregar(p, 1, eleccion || {})) {
-        NS.toast('Añadido: ' + p.nombre + (eleccion && eleccion.detalle ? ' (' + eleccion.detalle + ')' : ''));
+      /* Desde una tarjeta, una vela con opciones (caja, envase, tamaños juntos) se elige en su ficha. */
+      var ref = referenciaPedido[p.id];
+      if (!eleccion && ref && ref.disponible && ref.url && Object.keys(ref.envases || {}).length) {
+        window.location.href = NS.base + ref.url;
+        return;
+      }
+      var unidades = (eleccion && eleccion.cantidad) || 1;
+      if (NS.pedido.agregar(p, unidades, eleccion || {})) {
+        NS.toast('Añadido: ' + (unidades > 1 ? unidades + ' x ' : '') + p.nombre + (eleccion && eleccion.detalle ? ' (' + eleccion.detalle + ')' : ''));
       } else if (p.url) {
         /* Desde una tarjeta: esta pieza solo va en envase, así que se elige en su ficha */
         window.location.href = NS.base + p.url;
@@ -402,6 +501,23 @@
   /* Cantidad escrita a mano (p. ej. 40 recuerditos): no se reconstruye la lista para no perder el toque siguiente. */
   dlg.addEventListener('change', function (e) {
     var campo = e.target;
+    if (campo && campo.getAttribute('data-accion') === 'caja') {
+      var nueva = NS.pedido.editar(campo.getAttribute('data-id'), { envase: campo.value });
+      cajasAviso.hidden = true;
+      pintar(nueva ? { accion: 'caja', id: nueva } : undefined);
+      return;
+    }
+    if (campo && campo.getAttribute('data-accion') === 'color') {
+      var antes = items.length, fila = campo.closest('.pedido-item');
+      var clave = NS.pedido.editar(campo.getAttribute('data-id'), { color: campo.value });
+      if (!clave) return;
+      if (items.length !== antes) { pintar(); return; }
+      /* sin reconstruir la lista, para no perder el toque siguiente */
+      Array.prototype.forEach.call(fila.querySelectorAll('[data-id]'), function (x) { x.setAttribute('data-id', clave); });
+      campo.value = items[buscar(clave)].color;
+      pintar(undefined, true);
+      return;
+    }
     if (!campo || campo.getAttribute('data-accion') !== 'cantidad') return;
     var id = campo.getAttribute('data-id'), n = buscar(id);
     if (n < 0) return;

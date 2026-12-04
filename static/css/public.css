@@ -370,6 +370,11 @@ main:focus { outline: none; }
 .paso-btn:active { background: var(--color-paper-3); }
 .paso-cant { width: 48px; height: 44px; border: 0; border-inline: var(--rule-hair) solid var(--color-rule); background: var(--color-surface); text-align: center; -moz-appearance: textfield; }
 .paso-cant::-webkit-inner-spin-button, .paso-cant::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.pedido-item__extras { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); }
+.pedido-item__campo { flex: 1 1 160px; min-width: 0; display: grid; gap: var(--space-3xs); font-size: var(--text-sm); color: var(--color-muted); }
+.pedido-item__campo input, .pedido-item__campo select { width: 100%; min-height: 44px; padding: 0 var(--space-xs); border: var(--rule-hair) solid var(--color-rule-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: 1rem; }
+.campo-cantidad { margin: var(--space-md) 0 0; }
+.campo-cantidad input { width: 7rem; }
 .pedido-total { margin: var(--space-sm) 0; font-family: var(--font-display); font-weight: 500; font-size: var(--text-2xl); color: var(--color-accent); }
 .pedido-texto { width: 100%; min-height: 120px; padding: var(--space-xs); border: var(--rule-hair) solid var(--color-rule-strong); border-radius: var(--radius-control); background: var(--color-surface); }
 .toast { position: fixed; left: 50%; bottom: calc(var(--barra-h) + var(--space-md) + env(safe-area-inset-bottom, 0px)); z-index: var(--z-toast); transform: translate(-50%, 20px); max-width: calc(100% - var(--space-lg)); padding: var(--space-xs) var(--space-md); border-radius: var(--radius-control); background: var(--color-ink); color: var(--color-paper); display: flex; align-items: center; gap: var(--space-sm); opacity: 0; pointer-events: none; box-shadow: var(--shadow-sheet); transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }

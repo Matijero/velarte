@@ -60,10 +60,33 @@
     if (etiquetaRef) etiquetaRef.hidden = !referencia;
   }
 
-  /* ---------- Envases y extras ---------- */
+  /* ---------- Cantidad (la usan los dos botones) ---------- */
   var caja = document.querySelector('[data-opciones]');
-  if (!caja) return;
-  var idProducto = caja.getAttribute('data-producto');
+  var botonAgregar = document.querySelector('.producto__acciones [data-add]');
+  var idProducto = caja ? caja.getAttribute('data-producto') : botonAgregar ? botonAgregar.getAttribute('data-add') : null;
+  var campoCantidad = document.querySelector('[data-cantidad]');
+  var waProducto = document.querySelector('[data-wa-producto]');
+  function cantidad() {
+    var v = Math.floor(Number(campoCantidad ? campoCantidad.value : 1));
+    return v >= 1 ? Math.min(999, v) : 1;
+  }
+  function actualizarWa(opciones, texto) {
+    if (!waProducto || !NS.construirLinea || !NS.mensajePedido) return;
+    var linea = NS.construirLinea(idProducto, opciones, texto);
+    if (linea) waProducto.href = NS.waUrl(NS.mensajePedido([Object.assign(linea, { cantidad: cantidad() })]));
+  }
+
+  /* ---------- Envases y extras ---------- */
+  if (!caja) {
+    if (!idProducto) return;
+    NS.leerEleccion = function (id) { return id === idProducto ? { cantidad: cantidad() } : null; };
+    if (campoCantidad) {
+      campoCantidad.addEventListener('input', function () { actualizarWa([], ''); });
+      campoCantidad.addEventListener('change', function () { campoCantidad.value = String(cantidad()); });
+      actualizarWa([], '');
+    }
+    return;
+  }
   var base = caja.getAttribute('data-precio-base');
   base = base === '' ? null : Number(base);
   var total = caja.querySelector('[data-opcion-total]');
@@ -71,7 +94,6 @@
   var zonaTexto = caja.querySelector('[data-texto-personal]');
   var campoTexto = zonaTexto ? zonaTexto.querySelector('input') : null;
   var etiquetaTexto = zonaTexto ? zonaTexto.querySelector('[data-texto-etiqueta]') : null;
-  var waProducto = document.querySelector('[data-wa-producto]');
   var pesos = NS.pesos || function (n) { return '$' + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
 
   function elegidas() {
@@ -107,10 +129,7 @@
       var marcada = caja.querySelector('input[name="presentacion"]:checked');
       if (marcada) irAGrupo(otra ? otra.getAttribute('data-opcion') : '');
     }
-    if (waProducto && NS.construirLinea && NS.mensajePedido) {
-      var linea = NS.construirLinea(idProducto, sel.map(function (i) { return i.getAttribute('data-opcion'); }), campoTexto ? campoTexto.value : '');
-      if (linea) waProducto.href = NS.waUrl(NS.mensajePedido([Object.assign(linea, { cantidad: 1 })]));
-    }
+    actualizarWa(sel.map(function (i) { return i.getAttribute('data-opcion'); }), campoTexto ? campoTexto.value : '');
   }
 
   /* Lo que lee «Añadir a mi pedido» (pedido.js) */
@@ -123,6 +142,7 @@
       return { error: 'Escribe el nombre o la frase para «' + pide.getAttribute('data-nombre') + '».', foco: campoTexto };
     }
     return {
+      cantidad: cantidad(),
       opciones: sel.map(function (i) { return i.getAttribute('data-opcion'); }),
       texto: pide ? texto : '',
       detalle: sel.map(function (i) { return i.getAttribute('data-nombre'); }).join(' + ')
@@ -137,5 +157,9 @@
   }
   caja.addEventListener('change', actualizar);
   if (campoTexto) campoTexto.addEventListener('input', actualizar);
+  if (campoCantidad) {
+    campoCantidad.addEventListener('input', actualizar);
+    campoCantidad.addEventListener('change', function () { campoCantidad.value = String(cantidad()); });
+  }
   actualizar();
 })();
